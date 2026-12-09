@@ -149,6 +149,13 @@ func (pconn *persistentConn) sendCommand(f string, args ...interface{}) (int, st
 
 	pconn.debug("sending command %s", logName)
 
+	// A CR or LF ends the command there, and what follows would be sent as
+	// another one; a NUL cuts it short on many servers (TREE-2902). The
+	// connection is untouched, so it stays usable.
+	if strings.ContainsAny(cmd, "\r\n\x00") {
+		return 0, "", ftpError{err: fmt.Errorf("refusing to send %q: a command may not contain CR, LF or NUL", strings.SplitN(logName, " ", 2)[0])}
+	}
+
 	if pconn.config.stubResponses != nil {
 		if stub, found := pconn.config.stubResponses[cmd]; found {
 			pconn.debug("got stub response %d-%s", stub.code, stub.msg)
