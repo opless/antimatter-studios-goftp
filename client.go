@@ -126,7 +126,8 @@ type Config struct {
 	IPv6Lookup bool
 
 	// Logging destination for debugging messages. Set to os.Stderr to log to stderr.
-	// Password value will not be logged.
+	// Password value will not be logged. Each message is one line: control
+	// characters in a path or a server's reply are shown escaped.
 	Logger io.Writer
 
 	// Time zone of the FTP server. Used when parsing mtime from "LIST" output if
@@ -296,7 +297,7 @@ func (c *Client) debug(f string, args ...interface{}) {
 
 	fmt.Fprintf(c.config.Logger, "goftp: %.3f %s\n",
 		time.Now().Sub(c.t0).Seconds(),
-		fmt.Sprintf(f, args...),
+		logText(f, args...),
 	)
 }
 
