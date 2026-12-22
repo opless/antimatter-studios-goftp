@@ -780,7 +780,8 @@ func parseMLST(entry string, skipSelfParent bool) (os.FileInfo, error) {
 
 	var mode os.FileMode
 	if facts["unix.mode"] != "" {
-		m, err := strconv.ParseInt(facts["unix.mode"], 8, 32)
+		// pyftpdlib writes it as Python does: 0o640
+		m, err := strconv.ParseInt(strings.TrimPrefix(facts["unix.mode"], "0o"), 8, 32)
 		if err != nil {
 			return nil, parseError
 		}

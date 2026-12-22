@@ -15,17 +15,21 @@ import (
 // and records every command line it is sent.
 type recordingServer struct {
 	l    net.Listener
+	feat string // the features, one on a line
 	mu   sync.Mutex
 	cmds []string
 }
 
-func newRecordingServer(t *testing.T) *recordingServer {
+func newRecordingServer(t *testing.T, feat ...string) *recordingServer {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &recordingServer{l: l}
+	s := &recordingServer{l: l, feat: " UTF8\r\n"}
+	for _, f := range feat {
+		s.feat += " " + f + "\r\n"
+	}
 	t.Cleanup(func() { l.Close() })
 	go func() {
 		for {
@@ -59,7 +63,7 @@ func (s *recordingServer) serve(c net.Conn) {
 		case "PASS":
 			fmt.Fprint(c, "230 in\r\n")
 		case "FEAT":
-			fmt.Fprint(c, "211-Features\r\n UTF8\r\n211 End\r\n")
+			fmt.Fprint(c, "211-Features\r\n"+s.feat+"211 End\r\n")
 		case "QUIT":
 			fmt.Fprint(c, "221 bye\r\n")
 			return

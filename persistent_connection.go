@@ -257,6 +257,38 @@ func (pconn *persistentConn) fetchFeatures() error {
 		}
 	}
 
+	return pconn.askForModes()
+}
+
+// askForModes has the server send the mode in its MLST and MLSD entries,
+// when it offers that but doesn't by default (pyftpdlib): the mode made from
+// the "perm" fact tells only what this user may do. FEAT marks the facts
+// that are selected with "*", and OPTS MLST replaces them all (RFC 3659,
+// 7.8 and 7.9).
+func (pconn *persistentConn) askForModes() error {
+	var facts []string
+	offered := false
+	for _, fact := range strings.Split(pconn.features["MLST"], ";") {
+		name, selected := strings.CutSuffix(strings.TrimSpace(fact), "*")
+		isMode := strings.EqualFold(name, "UNIX.mode")
+		if isMode && selected {
+			return nil
+		}
+		offered = offered || isMode
+		if selected || isMode {
+			facts = append(facts, name)
+		}
+	}
+	if !offered {
+		return nil
+	}
+	code, msg, err := pconn.sendCommand("OPTS MLST " + strings.Join(facts, ";") + ";")
+	if err != nil {
+		return err
+	}
+	if !positiveCompletionReply(code) {
+		pconn.debug("server doesn't send modes in MLST: %d-%s", code, msg)
+	}
 	return nil
 }
 
