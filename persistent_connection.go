@@ -207,8 +207,32 @@ func (pconn *persistentConn) debug(f string, args ...interface{}) {
 	fmt.Fprintf(pconn.config.Logger, "goftp: %.3f #%d %s\n",
 		time.Now().Sub(pconn.t0).Seconds(),
 		pconn.idx,
-		fmt.Sprintf(f, args...),
+		logText(f, args...),
 	)
+}
+
+// logText formats a message for the Logger. Paths and the server's replies are
+// in it, so line breaks and other control characters are shown escaped: each
+// message stays one line, and neither can add a line of its own to the log
+// (TREE-3014).
+func logText(f string, args ...interface{}) string {
+	msg := fmt.Sprintf(f, args...)
+
+	// Bytes, not runes: a name that isn't UTF-8 is logged as it is.
+	var b strings.Builder
+	for i := 0; i < len(msg); i++ {
+		switch c := msg[i]; {
+		case c == '\n':
+			b.WriteString(`\n`)
+		case c == '\r':
+			b.WriteString(`\r`)
+		case c < ' ' && c != '\t' || c == 0x7f:
+			fmt.Fprintf(&b, `\x%02x`, c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 func (pconn *persistentConn) fetchFeatures() error {
@@ -233,6 +257,38 @@ func (pconn *persistentConn) fetchFeatures() error {
 		}
 	}
 
+	return pconn.askForModes()
+}
+
+// askForModes has the server send the mode in its MLST and MLSD entries,
+// when it offers that but doesn't by default (pyftpdlib): the mode made from
+// the "perm" fact tells only what this user may do. FEAT marks the facts
+// that are selected with "*", and OPTS MLST replaces them all (RFC 3659,
+// 7.8 and 7.9).
+func (pconn *persistentConn) askForModes() error {
+	var facts []string
+	offered := false
+	for _, fact := range strings.Split(pconn.features["MLST"], ";") {
+		name, selected := strings.CutSuffix(strings.TrimSpace(fact), "*")
+		isMode := strings.EqualFold(name, "UNIX.mode")
+		if isMode && selected {
+			return nil
+		}
+		offered = offered || isMode
+		if selected || isMode {
+			facts = append(facts, name)
+		}
+	}
+	if !offered {
+		return nil
+	}
+	code, msg, err := pconn.sendCommand("OPTS MLST " + strings.Join(facts, ";") + ";")
+	if err != nil {
+		return err
+	}
+	if !positiveCompletionReply(code) {
+		pconn.debug("server doesn't send modes in MLST: %d-%s", code, msg)
+	}
 	return nil
 }
 
